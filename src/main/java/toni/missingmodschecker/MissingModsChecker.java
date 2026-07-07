@@ -53,10 +53,19 @@ public class MissingModsChecker
 
     @SneakyThrows
     public static void launch() throws IOException {
-        requiredMods = loadRequiredMods();
+
 
         try {
-            MissingModsWindow.open(requiredMods);
+            requiredMods = loadRequiredMods();
+
+            var missingMods = getMissingMods();
+            if(missingMods.isEmpty())
+            {
+                LOGGER.info("All mods found!");
+                return;
+            }
+
+            MissingModsWindow.open(missingMods);
         } catch (Exception e) {
             LOGGER.error("Error thrown while opening! Exiting", e);
             Thread.sleep(10000);
@@ -97,13 +106,21 @@ public class MissingModsChecker
 
         Set<RequiredMod> remaining = new HashSet<>(requiredMods);
 
-        try (Stream<Path> stream = Files.list(getModsFolder())) {
-            stream
-                .filter(p -> p.getFileName().toString().endsWith(".jar"))
-                .map(p -> p.getFileName().toString())
-                .forEach(fileName -> {
-                    remaining.removeIf(req -> req.getPattern().matcher(fileName).matches());
-                });
+        try (var mods = Files.list(getModsFolder())) {
+            try (var resourcepacks = Files.list(getFolder("resourcepacks"))) {
+                try (var shaderpacks = Files.list(getFolder("shaderpacks"))) {
+                    try (var datapacks = Files.list(getFolder("datapacks"))) {
+                        try (Stream<Path> stream = Stream.concat(Stream.concat(mods, resourcepacks), Stream.concat(shaderpacks, datapacks))) {
+                            stream
+                                .filter(p -> p.getFileName().toString().endsWith(".jar"))
+                                .map(p -> p.getFileName().toString())
+                                .forEach(fileName -> {
+                                    remaining.removeIf(req -> req.getPattern().matcher(fileName).matches());
+                                });
+                        }
+                    }
+                }
+            }
         }
 
         return remaining.stream().toList();
@@ -113,8 +130,17 @@ public class MissingModsChecker
         #if FORGE
         return FMLPaths.MODSDIR.get();
         #elif NEO
+        return FMLPaths.MODSDIR.get();
         #else
         return net.fabricmc.loader.api.FabricLoader.getInstance().getGameDir().resolve("mods");
+        #endif
+    }
+
+    public static Path getFolder(String folder) {
+        #if FORGELIKE
+        return FMLPaths.GAMEDIR.get().resolve(folder);
+        #else
+        return net.fabricmc.loader.api.FabricLoader.getInstance().getGameDir().resolve(folder);
         #endif
     }
 
@@ -122,6 +148,7 @@ public class MissingModsChecker
         public String displayName;
         public String pattern;
         public String url;
+        public String destination;
         private transient Pattern compiledPattern;
 
         public Pattern getPattern() {

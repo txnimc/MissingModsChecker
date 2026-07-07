@@ -1,3 +1,4 @@
+#if FABRIC
 package toni.missingmodschecker;
 
 import net.fabricmc.loader.api.LanguageAdapter;
@@ -19,3 +20,4 @@ public class Bootstrap  implements LanguageAdapter {
         }
     }
 }
+#endif
