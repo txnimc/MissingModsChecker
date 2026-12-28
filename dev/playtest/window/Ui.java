@@ -1,0 +1,8 @@
+import java.awt.*;import java.awt.image.BufferedImage;import java.io.*;import java.nio.file.*;import java.util.*;import javax.swing.*;
+/** Test only: does what the files in the folder MMC_UI ask for: shot-<name> draws the window into <name>.png, click-<text> presses a button. */
+public class Ui{
+ public static void premain(String a){ String dir=System.getenv("MMC_UI"); if(dir==null)return; Thread t=new Thread(()->{ while(true){ try{Thread.sleep(150); File[] fs=new File(dir).listFiles(); if(fs==null)continue; for(File f:fs){ String n=f.getName(); if(!n.startsWith("shot-")&&!n.startsWith("click-"))continue; JFrame w=null; for(Window x:Window.getWindows()) if(x instanceof JFrame&&x.isShowing())w=(JFrame)x; if(w==null)continue; JFrame fr=w; f.delete();
+   SwingUtilities.invokeAndWait(()->{ try{ if(n.startsWith("shot-")){ Container c=fr.getContentPane(); BufferedImage b=new BufferedImage(c.getWidth(),c.getHeight(),1); Graphics2D g=b.createGraphics(); c.printAll(g); g.dispose(); javax.imageio.ImageIO.write(b,"png",new File(dir,n.substring(5)+".png")); }
+     else { String s=press(fr.getContentPane(),n.substring(6)); try(FileWriter o=new FileWriter(new File(dir,"done-"+n))){o.write(s);} } }catch(Exception e){e.printStackTrace();} }); } }catch(Throwable e){e.printStackTrace();} } },"mmc-ui"); t.setDaemon(true); t.start(); }
+ static String press(Container c,String s){ for(Component x:c.getComponents()){ if(x instanceof AbstractButton&&x.isShowing()&&String.valueOf(((AbstractButton)x).getText()).startsWith(s)){ ((AbstractButton)x).doClick(); return ((AbstractButton)x).getText(); } if(x instanceof Container){ String r=press((Container)x,s); if(!r.isEmpty())return r; } } return ""; }
+}
