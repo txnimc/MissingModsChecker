@@ -1,6 +1,6 @@
 package toni.missingmodschecker.platform.forge;
 
-//? forge || (neoforge && <26.1) {
+//? forge {
 /*import cpw.mods.modlauncher.api.IEnvironment;
 import cpw.mods.modlauncher.api.ITransformationService;
 import cpw.mods.modlauncher.api.ITransformer;

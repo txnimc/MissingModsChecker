@@ -1,14 +1,32 @@
 {
   "tiers": {
     "quick": [
-      {"targets": ["26.1.2-fabric"], "mode": "server", "script": "server/smoke.txt"}
+      {
+        "targets": [
+          "1.19.2-fabric"
+        ],
+        "mode": "server",
+        "script": "server/smoke.txt"
+      }
     ],
     "servers": [
-      {"targets": "all", "mode": "server", "script": "server/smoke.txt"}
+      {
+        "targets": "all",
+        "mode": "server",
+        "script": "server/smoke.txt"
+      }
     ],
     "full": [
-      {"targets": "all", "mode": "server", "script": "server/smoke.txt"},
-      {"targets": "all", "mode": "client", "script": "client/smoke.txt"}
+      {
+        "targets": "all",
+        "mode": "server",
+        "script": "server/smoke.txt"
+      },
+      {
+        "targets": "all",
+        "mode": "client",
+        "script": "client/smoke.txt"
+      }
     ]
   }
 }
