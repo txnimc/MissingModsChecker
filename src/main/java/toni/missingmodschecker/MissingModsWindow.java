@@ -137,7 +137,12 @@ public final class MissingModsWindow {
     }
 
     private JScrollPane wrapInScrollPane(JComponent content) {
-        JScrollPane scrollPane = new JScrollPane(content);
+        // keep rows at their own height instead of stretching them as the list gets shorter
+        JPanel top = new JPanel(new BorderLayout());
+        top.setBackground(content.getBackground());
+        top.add(content, BorderLayout.NORTH);
+
+        JScrollPane scrollPane = new JScrollPane(top);
         scrollPane.setBorder(BorderFactory.createEmptyBorder());
         scrollPane.getVerticalScrollBar().setUI(new DarkScrollBarUI());
         scrollPane.getVerticalScrollBar().setUnitIncrement(12);

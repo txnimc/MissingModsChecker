@@ -84,7 +84,7 @@ public final class DirectDownloader {
                 tempFile = Files.createTempFile("mmc-download-", ".tmp");
                 HttpResponse<Path> response = client.send(request,
                     HttpResponse.BodyHandlers.ofFile(tempFile,
-                        StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING));
+                        StandardOpenOption.CREATE, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING));
 
                 if (response.statusCode() / 100 != 2) {
                     throw new IOException("HTTP " + response.statusCode() + " — " +
