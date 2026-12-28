@@ -16,8 +16,8 @@ final class FinishedPage extends Painted {
 
     private final Model model;
     private final Font title = Theme.strong(30), body = Theme.regular(15.5f), small = Theme.regular(13);
-    private final Glow glow = new Glow(Theme.ACCENT, .27);
-    private final Anvil.Sparks sparks = new Anvil.Sparks();
+    private final Glow glow = new Glow(Theme.ACCENT, .2);
+    private final DoneMark.Sparks sparks = new DoneMark.Sparks();
     private final Button folder;
     final Button close;
     private boolean sparked;
@@ -56,8 +56,8 @@ final class FinishedPage extends Painted {
         return TITLE + ". " + message() + " " + breakdown();
     }
 
-    private double anvilWidth() {
-        return Math.min(290, getHeight() * .42);
+    private double markSize() {
+        return Math.min(140, getHeight() * .22);
     }
 
     private double textWidth() {
@@ -65,11 +65,11 @@ final class FinishedPage extends Painted {
     }
 
     private double contentHeight() {
-        return anvilWidth() * Anvil.RATIO + 30 + Text.height(title) + 6 + Text.wrap(message(), body, textWidth()).size() * (Text.height(body) + 2)
+        return markSize() + 30 + Text.height(title) + 6 + Text.wrap(message(), body, textWidth()).size() * (Text.height(body) + 2)
             + 6 + Text.height(small) + 28 + close.getPreferredSize().height;
     }
 
-    /** The sparks need some room above the anvil, so the middle of the content sits a little low. */
+    /** The sparks need some room above the mark, so the middle of the content sits a little low. */
     private double top() {
         return Math.max(12, (getHeight() - contentHeight()) / 2 + 6);
     }
@@ -83,7 +83,7 @@ final class FinishedPage extends Painted {
     }
 
     private void repaintSparks() {
-        repaint(0, 0, getWidth(), (int) (top() + anvilWidth() * Anvil.RATIO));
+        repaint(0, 0, getWidth(), (int) (top() + markSize()));
     }
 
     @Override
@@ -98,14 +98,14 @@ final class FinishedPage extends Painted {
             });
         }
         Graphics2D g = Draw.begin(graphics);
-        double middle = getWidth() / 2.0, y = top(), width = anvilWidth();
+        double middle = getWidth() / 2.0, y = top(), size = markSize();
         g.setColor(Theme.PAPER);
         g.fillRect(0, 0, getWidth(), getHeight());
-        glow.paint(g, middle, y + width * Anvil.RATIO * .6, width * 1.25);
-        Anvil.paint(g, middle, y, width);
-        sparks.paint(g, middle, y, width);
+        glow.paint(g, middle, y + size * .5, size * 2.5);
+        DoneMark.paint(g, middle, y, size);
+        sparks.paint(g, middle, y, size * 2);
 
-        y += width * Anvil.RATIO + 30;
+        y += size + 30;
         Text.drawCentered(g, TITLE, title, Theme.BRIGHT, middle, y + Text.height(title) / 2.0);
         y += Text.height(title) + 6;
         int line = Text.height(body) + 2;

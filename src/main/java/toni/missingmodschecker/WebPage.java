@@ -26,9 +26,9 @@ final class WebPage {
         li{display:flex;align-items:center;gap:16px;padding:11px 16px}li+li{border-top:1px solid #2a2b2c}
         div{flex:1;min-width:0;overflow-wrap:anywhere}
         b{display:block;font-weight:600;color:#f0f0f0}small{display:block;font-size:13px;color:#9a9b9c}
-        a{flex:none;padding:7px 18px;border-radius:6px;background:#f16436;color:#121314;font-weight:600;text-decoration:none}
-        a:hover{background:#ff8258}a:focus-visible{outline:2px solid #f5a482;outline-offset:2px}
-        .done b{color:#9a9b9c}.done span{flex:none;color:#73c991}
+        a{flex:none;padding:7px 18px;border-radius:6px;background:#1bd96a;color:#121314;font-weight:600;text-decoration:none}
+        a:hover{background:#4de58c}a:focus-visible{outline:2px solid #7cecaa;outline-offset:2px}
+        .done b{color:#9a9b9c}.done span{flex:none;color:#1bd96a}
         """;
 
     private WebPage() {}

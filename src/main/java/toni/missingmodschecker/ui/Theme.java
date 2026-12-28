@@ -6,13 +6,13 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 
-/** Colours and fonts. The palette is the dark theme of the packraven app. */
+/** Colours and fonts. The greys are the dark theme of the packraven app, the accent is Modrinth's green. */
 final class Theme {
     static final Color PAPER = new Color(0x121314), SURFACE = new Color(0x191A1B), LINE = new Color(0x2A2B2C), LINE_STRONG = new Color(0x3A3C3E);
     static final Color CONTROL = new Color(0x242526), CONTROL_HI = new Color(0x313233), CONTROL_EDGE = new Color(0x3F4143);
     static final Color TEXT = new Color(0xD4D4D4), BRIGHT = new Color(0xF0F0F0), MUTED = new Color(0x9A9B9C), FAINT = new Color(0x6A6C6E);
-    static final Color ACCENT = new Color(0xF16436), ACCENT_HI = new Color(0xFF8258), ACCENT_INK = new Color(0xF5A482);
-    static final Color OK = new Color(0x73C991), WARN = new Color(0xE5BA7D), FAIL = new Color(0xF48771);
+    static final Color ACCENT = new Color(0x1BD96A), ACCENT_HI = new Color(0x4DE58C), ACCENT_INK = new Color(0x7CECAA);
+    static final Color OK = ACCENT, WARN = new Color(0xE5BA7D), FAIL = new Color(0xF48771);
     static final Color TRACK = new Color(0x343637), BACKDROP = new Color(0, 0, 0, 165);
 
     /** Family, and a family for the heavier weight where the plain bold is too heavy. */
