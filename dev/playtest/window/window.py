@@ -1,4 +1,4 @@
-"""The release jars' window, in a real game start: python ../slot.py -- python dev/playtest/window/window.py [target[/watch+direct+fork+gdi+server] ...]
+"""The release jars' window, in a real game start: python ../slot.py -- python dev/playtest/window/window.py [target[/watch+direct+fork+gdi+server+boot] ...]
 
 First `gradlew dist` and the playtestClientLaunch and playtestServerLaunch tasks of the targets. Starts a dev game that has no
 trace of the mod but the jar in its mods folder, with its own game folder and home in build/window. Downloads only from
@@ -113,6 +113,7 @@ W=[('Shader','Shader_r5.zip',CF,'shaderpacks'),('Odd name','Better [1.20.1 (x).z
 U=f'http://127.0.0.1:{PORT}/'
 D=[('Redirected','moved.zip',U+'moved.zip','resourcepacks'),('Named by the server','Named Pack v\\d.zip',U+'named.zip','shaderpacks'),('Plain','plain.zip',U+'files/plain.zip','resourcepacks')]
 def found(o,st,code): return 'PASS all found, the game goes on' if 'All mods found!' in o and re.search(r'Setting user|Backend library',o.split('All mods found!')[1]) else None
+def booted(o,st,code): return 'PASS server started with nothing missing' if 'loaded on' in o and re.search(r'Done \([\d.,]+s\)!',o) else None
 def server(o,st,code): return ('PASS' if code==1 and 'Put the files there and start the server again' in o else 'FAIL')+f' exit {code}' if code is not None else None
 jdk=Path(next(json.loads(f.read_text())['java'] for f in M.glob('versions/*/build/playtest/client.launch.json') if 'fabric' in str(f) and '1.16.5' not in str(f))).parent
 subprocess.run([str(jdk/'javac'),'-nowarn','--release','8','-d',str(B/'agent'),str(S/'Ui.java')],check=True,capture_output=True); (B/'agent/m.txt').write_text('Premain-Class: Ui\n')
@@ -124,4 +125,5 @@ for t in sys.argv[1:] or sorted(p.name for p in (M/'versions').iterdir()):
     if do('direct'): play(t,'direct',folder(t,'direct',D),install(t,'direct',True))
     if do('fork'): play(t,'fork',folder(t,'fork',W),install(t,'fork',False,True),extra=['-Dmissingmodschecker.fork=true'])
     if do('server'): g=folder(t,'server',W); (g/'libraries/net/minecraft/server').mkdir(parents=True); play(t,'server',g,server,mode='server')
+    if do('boot'): g=folder(t,'boot',[]); (g/'eula.txt').write_text('eula=true'); (g/'server.properties').write_text('server-port=25793\nserver-ip=127.0.0.1\nonline-mode=false\nlevel-type=flat\n'); play(t,'boot',g,booted,240,mode='server')
 print(hits); print('FAILED',fails) if fails else print('ALL PASSED'); sys.exit(bool(fails))
