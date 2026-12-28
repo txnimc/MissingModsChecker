@@ -1,4 +1,5 @@
 ## 1.1.0
+- New dark window that shows progress for every file
 - Find missing resource packs, shader packs and datapacks too, not only mods
 - Install matching files from your Downloads folder automatically
 - Download direct links inside the window

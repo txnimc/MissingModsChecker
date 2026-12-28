@@ -3,10 +3,12 @@ package toni.missingmodschecker;
 import com.google.gson.Gson;
 import com.google.gson.reflect.TypeToken;
 import lombok.SneakyThrows;
+import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
-import javax.swing.SwingUtilities;
+import toni.missingmodschecker.ui.Entry;
+
 import java.io.IOException;
 import java.lang.reflect.Type;
 import java.nio.file.Files;
@@ -48,6 +50,8 @@ public class MissingModsChecker
     @SneakyThrows
     public static void launch() throws IOException {
 
+        int exitCode = 0;
+        Log.sink = (warning, text, error) -> LOGGER.log(warning ? Level.WARN : Level.INFO, text, error);
         try {
             requiredMods = loadRequiredMods();
 
@@ -57,9 +61,12 @@ public class MissingModsChecker
                 return;
             }
 
-            // open() builds the window, starts the download watcher, and blocks
-            // until the user closes the window (or quits via the button).
-            MissingModsWindow.open(missingMods);
+            var entries = missingMods.stream().map(mod -> new Entry(mod, resolveDestination(mod.destination))).toList();
+            if (isServer()) {
+                LOGGER.error("{}\nPut the files there and start the server again.", MissingFiles.describe(entries));
+                System.exit(1);
+            }
+            if (!MissingFiles.show(entries, getModsFolder(), getFolder(""))) exitCode = 1;
         } catch (Exception e) {
             LOGGER.error("Error thrown while opening! Exiting", e);
             Thread.sleep(10000);
@@ -67,7 +74,20 @@ public class MissingModsChecker
         }
         LOGGER.info("missingmodsExiting");
 
-        Runtime.getRuntime().halt(0);
+        Runtime.getRuntime().halt(exitCode);
+    }
+
+    /** Nobody would see a window or a web page there. */
+    private static boolean isServer() {
+        #if FORGELIKE
+        // FML doesn't know its side yet when this runs, but the start command names it, as in "--launchTarget forgeserver".
+        var target = Pattern.compile("--launchTarget[ =](\\S+)").matcher(System.getProperty("sun.java.command", ""));
+        if (target.find()) return target.group(1).toLowerCase(Locale.ROOT).contains("server");
+        // Started through a wrapper jar: only server installs have this folder.
+        return Files.isDirectory(Path.of(System.getProperty("libraryDirectory", "libraries"), "net", "minecraft", "server"));
+        #else
+        return net.fabricmc.loader.api.FabricLoader.getInstance().getEnvironmentType() == net.fabricmc.api.EnvType.SERVER;
+        #endif
     }
 
     public static List<RequiredMod> loadRequiredMods() throws IOException {
@@ -163,14 +183,17 @@ public class MissingModsChecker
                     compiledPattern = Pattern.compile(pattern, Pattern.CASE_INSENSITIVE);
                 } catch (java.util.regex.PatternSyntaxException e) {
                     patternCompileFailed = true;
-                    LOGGER.warn("Pattern for '{}' is not valid regex, will only match literal filenames: {}",
-                        displayName, e.getMessage());
+                    // Not LOGGER: the window's own process has no log4j.
+                    Log.warn("Pattern for '" + displayName + "' is not valid regex, will only match literal filenames: " + e.getMessage(), null);
                 }
             }
             return compiledPattern;
         }
 
         public boolean matches(String fileName) {
+            if (pattern == null) {
+                return false;
+            }
             if (fileName.equalsIgnoreCase(pattern)) {
                 return true;
             }
