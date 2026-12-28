@@ -7,9 +7,12 @@ import javax.swing.plaf.basic.BasicScrollBarUI;
 import java.awt.*;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
+import java.awt.datatransfer.StringSelection;
+import java.io.File;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -174,7 +177,7 @@ public final class MissingModsWindow {
      */
     private void triggerDownload(MissingModsChecker.RequiredMod mod, JButton button) {
         if (!DirectDownloader.isDirectDownloadable(mod.url)) {
-            openBrowser(mod.url);
+            openBrowserOrShowLink(mod.url);
             return;
         }
 
@@ -191,7 +194,7 @@ public final class MissingModsWindow {
                 button.setEnabled(true);
                 button.setText("Download");
                 LOGGER.warn("Falling back to browser for {}: {}", mod.displayName, error.getMessage());
-                openBrowser(mod.url);
+                openBrowserOrShowLink(mod.url);
             })
         );
     }
@@ -209,7 +212,12 @@ public final class MissingModsWindow {
         openFolder.setFont(openFolder.getFont().deriveFont(Font.BOLD, openFolder.getFont().getSize() * 1.2f));
         openFolder.addActionListener(e -> {
             try {
-                Desktop.getDesktop().open(MissingModsChecker.getModsFolder().toFile());
+                Path modsFolder = MissingModsChecker.getModsFolder().toAbsolutePath();
+                if (!openFolder(modsFolder.toFile())) {
+                    showTextToCopy(footer, "Could not open the mods folder",
+                        "Could not open the mods folder automatically. Its location is:",
+                        modsFolder.toString());
+                }
             } catch (Exception ex) {
                 ex.printStackTrace();
                 JOptionPane.showMessageDialog(footer,
@@ -224,7 +232,7 @@ public final class MissingModsWindow {
         downloadAll.setPreferredSize(buttonSize);
         downloadAll.setFont(downloadAll.getFont().deriveFont(Font.BOLD, downloadAll.getFont().getSize() * 1.2f));
         downloadAll.addActionListener(e -> {
-            List<String> browserUrls = new java.util.ArrayList<>();
+            List<String> browserUrls = new ArrayList<>();
 
             for (var mod : missingMods) {
                 if (!rows.containsKey(mod)) continue;
@@ -262,12 +270,13 @@ public final class MissingModsWindow {
         return null;
     }
 
-    private static void openBrowsersStaggered(List<String> urls) {
+    private void openBrowsersStaggered(List<String> urls) {
         if (urls.isEmpty()) return;
 
         Thread t = new Thread(() -> {
+            List<String> failed = new ArrayList<>();
             for (int i = 0; i < urls.size(); i++) {
-                openBrowser(urls.get(i));
+                if (!openBrowser(urls.get(i))) failed.add(urls.get(i));
                 if (i < urls.size() - 1) {
                     try {
                         Thread.sleep(400);
@@ -276,6 +285,9 @@ public final class MissingModsWindow {
                         return;
                     }
                 }
+            }
+            if (!failed.isEmpty()) {
+                SwingUtilities.invokeLater(() -> showLinksToOpenManually(footer, failed));
             }
         }, "missing-mods-browser-launch");
         t.setDaemon(true);
@@ -346,11 +358,79 @@ public final class MissingModsWindow {
         return panel;
     }
 
-    private static void openBrowser(String url) {
-        if (!Desktop.isDesktopSupported()) return;
+    private void openBrowserOrShowLink(String url) {
+        if (!openBrowser(url)) showLinksToOpenManually(footer, List.of(url));
+    }
+
+    // On Linux, Desktop often can't BROWSE or OPEN when Java can't load GTK/GNOME libraries
+    // (e.g. on NixOS), so fall back to xdg-open.
+    private static boolean openBrowser(String url) {
         try {
-            Desktop.getDesktop().browse(URI.create(url));
-        } catch (IOException ignored) {}
+            if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
+                Desktop.getDesktop().browse(URI.create(url));
+                return true;
+            }
+        } catch (Exception e) {
+            MissingModsChecker.LOGGER.warn("Desktop.browse failed for {}, trying xdg-open", url, e);
+        }
+        return openWithXdgOpen(url);
+    }
+
+    private static boolean openFolder(File folder) {
+        try {
+            if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.OPEN)) {
+                Desktop.getDesktop().open(folder);
+                return true;
+            }
+        } catch (Exception e) {
+            MissingModsChecker.LOGGER.warn("Desktop.open failed for {}, trying xdg-open", folder, e);
+        }
+        return openWithXdgOpen(folder.getAbsolutePath());
+    }
+
+    private static boolean openWithXdgOpen(String target) {
+        try {
+            new ProcessBuilder("xdg-open", target)
+                .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                .redirectError(ProcessBuilder.Redirect.DISCARD)
+                .start();
+            return true;
+        } catch (Exception e) {
+            MissingModsChecker.LOGGER.warn("Could not run xdg-open to open {}", target, e);
+            return false;
+        }
+    }
+
+    private static void showLinksToOpenManually(Component parent, List<String> urls) {
+        showTextToCopy(parent, "Could not open your browser",
+            urls.size() == 1
+                ? "Could not open your browser automatically. Open this link to download the mod:"
+                : "Could not open your browser automatically. Open these links to download the mods:",
+            String.join("\n", urls));
+    }
+
+    private static void showTextToCopy(Component parent, String title, String message, String text) {
+        JTextArea textArea = new JTextArea(text);
+        textArea.setEditable(false);
+        textArea.setLineWrap(false);
+        textArea.setRows(Math.min(10, text.split("\n").length));
+        textArea.setColumns(50);
+
+        JPanel panel = new JPanel(new BorderLayout(0, 8));
+        panel.add(new JLabel(message), BorderLayout.NORTH);
+        panel.add(new JScrollPane(textArea), BorderLayout.CENTER);
+
+        Object[] options = { "Copy to Clipboard", "Close" };
+        int choice = JOptionPane.showOptionDialog(parent, panel, title,
+            JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null, options, options[0]);
+
+        if (choice == 0) {
+            try {
+                Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(text), null);
+            } catch (Exception e) {
+                MissingModsChecker.LOGGER.warn("Could not copy to the clipboard", e);
+            }
+        }
     }
 
     private static final class DarkScrollBarUI extends BasicScrollBarUI {

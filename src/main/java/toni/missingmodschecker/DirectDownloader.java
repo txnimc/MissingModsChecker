@@ -116,7 +116,9 @@ public final class DirectDownloader {
         if (contentDisposition.isPresent()) {
             Matcher m = CONTENT_DISPOSITION_FILENAME.matcher(contentDisposition.get());
             if (m.find()) {
-                return m.group(1);
+                // keep only the name, so a server can't point outside the destination folder
+                String name = m.group(1).substring(Math.max(m.group(1).lastIndexOf('/'), m.group(1).lastIndexOf('\\')) + 1);
+                if (!name.isBlank()) return name;
             }
         }
 
