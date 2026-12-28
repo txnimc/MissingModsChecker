@@ -5,52 +5,70 @@ import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import javax.swing.plaf.basic.BasicScrollBarUI;
 import java.awt.*;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+
 
 public final class MissingModsWindow {
+    private static final org.apache.logging.log4j.Logger LOGGER = MissingModsChecker.LOGGER;
 
-    public static void open(List<MissingModsChecker.RequiredMod> missingMods) throws Exception {
+    private final JFrame frame;
+    private final Image icon;
+
+    private final JLabel titleLabel;
+    private final JLabel subtitleLabel;
+    private final JPanel listPanel;      // holds the individual mod rows
+    private final JPanel centerContainer; // swappable: scroll list <-> completion view
+    private final JPanel footer;
+
+    private final Map<MissingModsChecker.RequiredMod, JComponent> rows = new LinkedHashMap<>();
+    private ModDownloadWatcher watcher;
+
+    public static MissingModsWindow open(List<MissingModsChecker.RequiredMod> missingMods) throws Exception {
         System.setProperty("awt.useSystemAAFontSettings", "lcd");
         System.setProperty("swing.aatext", "true");
         UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
 
-        JFrame frame = new JFrame("Missing Mods");
+        MissingModsWindow window = new MissingModsWindow(missingMods);
+        window.startWatcher(missingMods);
+
+        window.frame.setLocationRelativeTo(null);
+        window.frame.setVisible(true);
+        window.frame.requestFocus();
+
+        synchronized (window) {
+            while (window.frame.isDisplayable()) {
+                window.wait(1000);
+            }
+        }
+
+        return window;
+    }
+
+    private MissingModsWindow(List<MissingModsChecker.RequiredMod> missingMods) throws IOException {
+        frame = new JFrame("Missing Mods");
         frame.setDefaultCloseOperation(WindowConstants.EXIT_ON_CLOSE);
         frame.setLayout(new BorderLayout());
         frame.setMinimumSize(new Dimension(560, 580));
 
-        var iconStream = MissingModsWindow.class
-            .getClassLoader()
-            .getResourceAsStream("logo.png");
+        var iconStream = MissingModsWindow.class.getClassLoader()
+            .getResourceAsStream("assets/missingmodschecker/textures/mod_logo.png");
 
-        Image icon = iconStream != null ? ImageIO.read(iconStream) : null;
+        icon = iconStream != null ? ImageIO.read(iconStream) : null;
         if (icon != null) frame.setIconImage(icon);
 
-        frame.add(createHeader(icon), BorderLayout.NORTH);
-        frame.add(createModsList(missingMods), BorderLayout.CENTER);
-        frame.add(createFooter(missingMods), BorderLayout.SOUTH);
-
-        frame.setLocationRelativeTo(null);
-        frame.setVisible(true);
-        frame.requestFocus();
-
-        synchronized (MissingModsWindow.class) {
-            MissingModsWindow.class.wait();
-        }
-    }
-
-    private static JComponent createHeader(Image icon) {
         JPanel header = new JPanel(new BorderLayout(16, 0));
         header.setBackground(new Color(230, 230, 230));
         header.setBorder(new EmptyBorder(20, 20, 20, 20));
 
         if (icon != null) {
-            JLabel iconLabel = new JLabel(new ImageIcon(
-                icon.getScaledInstance(48, 48, Image.SCALE_SMOOTH)
-            ));
+            JLabel iconLabel = new JLabel(new ImageIcon(icon.getScaledInstance(48, 48, Image.SCALE_SMOOTH)));
             header.add(iconLabel, BorderLayout.WEST);
         }
 
@@ -58,60 +76,82 @@ public final class MissingModsWindow {
         textPanel.setLayout(new BoxLayout(textPanel, BoxLayout.Y_AXIS));
         textPanel.setOpaque(false);
 
-        JLabel title = new JLabel("Your modpack is missing the following mods");
-        title.setFont(title.getFont().deriveFont(Font.BOLD, 18f));
+        titleLabel = new JLabel("Your modpack is missing the following mods");
+        titleLabel.setFont(titleLabel.getFont().deriveFont(Font.BOLD, 18f));
 
-        JLabel subtitle = new JLabel(
+        subtitleLabel = new JLabel(
             "<html>The following mods are required, but were not found in your mods folder. " +
-                "Please download them, move them to your mods folder, and restart.</html>"
+                "Please download them — files placed in your Downloads folder will be installed automatically.</html>"
         );
-        subtitle.setFont(subtitle.getFont().deriveFont(14.5f));
-        subtitle.setBorder(new EmptyBorder(6, 0, 0, 0));
+        subtitleLabel.setFont(subtitleLabel.getFont().deriveFont(14.5f));
+        subtitleLabel.setBorder(new EmptyBorder(6, 0, 0, 0));
 
-        textPanel.add(title);
-        textPanel.add(subtitle);
-
-//        JComponent helpLink = createHelpLink();
-//        helpLink.setAlignmentX(Component.LEFT_ALIGNMENT);
-//        helpLink.setBorder(new EmptyBorder(8, 0, 0, 0));
-//        textPanel.add(helpLink);
-
+        textPanel.add(titleLabel);
+        textPanel.add(subtitleLabel);
         header.add(textPanel, BorderLayout.CENTER);
-        return header;
-    }
 
-    private static JComponent createModsList(List<MissingModsChecker.RequiredMod> mods) {
-        JPanel listPanel = new JPanel();
+        listPanel = new JPanel();
         listPanel.setLayout(new BoxLayout(listPanel, BoxLayout.Y_AXIS));
         listPanel.setBackground(new Color(140, 140, 140));
         listPanel.setBorder(new EmptyBorder(12, 0, 12, 0));
 
-        for (int i = 0; i < mods.size(); i++) {
-            var mod = mods.get(i);
-            JPanel wrapper = new JPanel(new BorderLayout());
-            wrapper.setOpaque(false);
-
-            int topMargin = (i == 0 ? 0 : 6);
-            wrapper.setBorder(new EmptyBorder(topMargin, 12, 6, 12));
-
-            wrapper.add(createModEntry(mod), BorderLayout.CENTER);
-            listPanel.add(wrapper);
+        for (var mod : missingMods) {
+            addModRow(mod);
         }
 
-        JPanel scrollWrapper = new JPanel(new BorderLayout());
-        scrollWrapper.setBackground(new Color(140, 140, 140));
-        scrollWrapper.setBorder(new EmptyBorder(12, 12, 12, 12));
+        centerContainer = new JPanel(new BorderLayout());
+        centerContainer.setBackground(new Color(140, 140, 140));
+        centerContainer.setBorder(new EmptyBorder(12, 12, 12, 12));
+        centerContainer.add(wrapInScrollPane(listPanel), BorderLayout.CENTER);
 
-        JScrollPane scrollPane = new JScrollPane(listPanel);
+        footer = new JPanel(new GridLayout(1, 2, 12, 0));
+        footer.setBackground(new Color(230, 230, 230));
+        footer.setBorder(new EmptyBorder(12, 12, 12, 12));
+        buildInProgressFooter(missingMods);
+
+        frame.add(header, BorderLayout.NORTH);
+        frame.add(centerContainer, BorderLayout.CENTER);
+        frame.add(footer, BorderLayout.SOUTH);
+
+        frame.addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowClosed(WindowEvent e) {
+                if (watcher != null) watcher.stop();
+                synchronized (MissingModsWindow.this) {
+                    MissingModsWindow.this.notifyAll();
+                }
+            }
+        });
+    }
+
+    private void startWatcher(List<MissingModsChecker.RequiredMod> missingMods) {
+        watcher = new ModDownloadWatcher(
+            missingMods,
+            mod -> SwingUtilities.invokeLater(() -> removeMod(mod)),
+            () -> SwingUtilities.invokeLater(this::showCompletion)
+        );
+        watcher.start();
+    }
+
+    private JScrollPane wrapInScrollPane(JComponent content) {
+        JScrollPane scrollPane = new JScrollPane(content);
         scrollPane.setBorder(BorderFactory.createEmptyBorder());
         scrollPane.getVerticalScrollBar().setUI(new DarkScrollBarUI());
         scrollPane.getVerticalScrollBar().setUnitIncrement(12);
-        scrollWrapper.add(scrollPane, BorderLayout.CENTER);
-
-        return scrollWrapper;
+        return scrollPane;
     }
 
-    private static JComponent createModEntry(MissingModsChecker.RequiredMod mod) {
+    private void addModRow(MissingModsChecker.RequiredMod mod) {
+        JPanel wrapper = new JPanel(new BorderLayout());
+        wrapper.setOpaque(false);
+        wrapper.setBorder(new EmptyBorder(rows.isEmpty() ? 0 : 6, 12, 6, 12));
+        wrapper.add(createModEntry(mod), BorderLayout.CENTER);
+
+        rows.put(mod, wrapper);
+        listPanel.add(wrapper);
+    }
+
+    private JComponent createModEntry(MissingModsChecker.RequiredMod mod) {
         ModEntryPanel row = new ModEntryPanel(new Color(240, 240, 240));
 
         JLabel name = new JLabel(mod.displayName);
@@ -119,36 +159,62 @@ public final class MissingModsWindow {
 
         JButton download = new JButton("Download");
         download.setPreferredSize(new Dimension(160, 28));
-        download.addActionListener(e -> openBrowser(mod.url));
+        download.addActionListener(e -> triggerDownload(mod, download));
 
         row.add(name, BorderLayout.CENTER);
         row.add(download, BorderLayout.EAST);
         return row;
     }
 
+    /**
+     * Downloads a mod directly if its URL points at a .jar/.zip file, otherwise
+     * falls back to opening it in the browser. On direct-download failure
+     * (some hosts block hotlinking without a session/referer), also falls
+     * back to the browser rather than leaving the user stuck.
+     */
+    private void triggerDownload(MissingModsChecker.RequiredMod mod, JButton button) {
+        if (!DirectDownloader.isDirectDownloadable(mod.url)) {
+            openBrowser(mod.url);
+            return;
+        }
 
-    private static JComponent createFooter(List<MissingModsChecker.RequiredMod> mods) {
-        JPanel footer = new JPanel(new GridLayout(1, 2, 12, 0));
-        footer.setBackground(new Color(230, 230, 230));
-        footer.setBorder(new EmptyBorder(12, 12, 12, 12));
+        button.setEnabled(false);
+        button.setText("Downloading...");
+
+        Path destFolder = MissingModsChecker.resolveDestination(mod.destination);
+        DirectDownloader.download(mod.url, destFolder,
+            target -> SwingUtilities.invokeLater(() -> {
+                if (watcher != null) watcher.remove(mod);
+                removeMod(mod);
+            }),
+            error -> SwingUtilities.invokeLater(() -> {
+                button.setEnabled(true);
+                button.setText("Download");
+                LOGGER.warn("Falling back to browser for {}: {}", mod.displayName, error.getMessage());
+                openBrowser(mod.url);
+            })
+        );
+    }
+
+    private void buildInProgressFooter(List<MissingModsChecker.RequiredMod> missingMods) {
+        footer.removeAll();
+        footer.setLayout(new GridLayout(1, 2, 12, 0));
 
         Dimension buttonSize = new Dimension(0, 40);
 
-        JButton close = new JButton("Open Mods Folder");
-        close.setBackground(new Color(80, 80, 220));
-        close.setForeground(Color.BLACK);
-        close.setPreferredSize(buttonSize);
-        close.setFont(close.getFont().deriveFont(Font.BOLD, close.getFont().getSize() * 1.2f));
-        close.addActionListener(e -> {
+        JButton openFolder = new JButton("Open Mods Folder");
+        openFolder.setBackground(new Color(80, 80, 220));
+        openFolder.setForeground(Color.BLACK);
+        openFolder.setPreferredSize(buttonSize);
+        openFolder.setFont(openFolder.getFont().deriveFont(Font.BOLD, openFolder.getFont().getSize() * 1.2f));
+        openFolder.addActionListener(e -> {
             try {
-                Path modsFolder = MissingModsChecker.getModsFolder();
-                Desktop.getDesktop().open(modsFolder.toFile());
+                Desktop.getDesktop().open(MissingModsChecker.getModsFolder().toFile());
             } catch (Exception ex) {
                 ex.printStackTrace();
                 JOptionPane.showMessageDialog(footer,
                     "Failed to open the mods folder:\n" + ex.getMessage(),
-                    "Error",
-                    JOptionPane.ERROR_MESSAGE);
+                    "Error", JOptionPane.ERROR_MESSAGE);
             }
         });
 
@@ -158,33 +224,126 @@ public final class MissingModsWindow {
         downloadAll.setPreferredSize(buttonSize);
         downloadAll.setFont(downloadAll.getFont().deriveFont(Font.BOLD, downloadAll.getFont().getSize() * 1.2f));
         downloadAll.addActionListener(e -> {
-            for (var mod : mods) {
-                openBrowser(mod.url);
+            List<String> browserUrls = new java.util.ArrayList<>();
+
+            for (var mod : missingMods) {
+                if (!rows.containsKey(mod)) continue;
+
+                if (DirectDownloader.isDirectDownloadable(mod.url)) {
+                    JComponent row = rows.get(mod);
+                    JButton button = findDownloadButton(row);
+                    if (button != null) {
+                        triggerDownload(mod, button);
+                    }
+                } else {
+                    browserUrls.add(mod.url);
+                }
             }
+
+            openBrowsersStaggered(browserUrls);
         });
 
-        footer.add(close);
+        footer.add(openFolder);
         footer.add(downloadAll);
-        return footer;
     }
 
-    private static JComponent createHelpLink() {
-        JLabel link = new JLabel(
-            "<html><a href=''>How To Install Mods Manually</a></html>"
-        );
-
-        link.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        link.setForeground(new Color(33, 150, 243));
-        link.setFont(link.getFont().deriveFont(14.5f));
-
-        link.addMouseListener(new java.awt.event.MouseAdapter() {
-            @Override
-            public void mouseClicked(java.awt.event.MouseEvent e) {
-                openBrowser("https://www.youtube.com/watch?v=YOUR_VIDEO_ID");
+    private static JButton findDownloadButton(JComponent container) {
+        for (Component c : container.getComponents()) {
+            if (c instanceof JButton b) {
+                return b;
             }
-        });
+            if (c instanceof JComponent jc) {
+                JButton found = findDownloadButton(jc);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
 
-        return link;
+    private static void openBrowsersStaggered(List<String> urls) {
+        if (urls.isEmpty()) return;
+
+        Thread t = new Thread(() -> {
+            for (int i = 0; i < urls.size(); i++) {
+                openBrowser(urls.get(i));
+                if (i < urls.size() - 1) {
+                    try {
+                        Thread.sleep(400);
+                    } catch (InterruptedException ex) {
+                        Thread.currentThread().interrupt();
+                        return;
+                    }
+                }
+            }
+        }, "missing-mods-browser-launch");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    /** Called (on the EDT) when the watcher finds and installs a mod. */
+    private void removeMod(MissingModsChecker.RequiredMod mod) {
+        JComponent row = rows.remove(mod);
+        if (row == null) return;
+
+        listPanel.remove(row);
+        listPanel.revalidate();
+        listPanel.repaint();
+
+        subtitleLabel.setText(
+            "<html>" + rows.size() + " mod" + (rows.size() == 1 ? "" : "s") + " remaining — " +
+                "drop matching files in your Downloads folder and they'll be installed automatically.</html>"
+        );
+    }
+
+    /** Called (on the EDT) once every missing mod has been found and installed. */
+    private void showCompletion() {
+        titleLabel.setText("All missing mods have been downloaded!");
+        subtitleLabel.setText("<html>Please relaunch your game!</html>");
+
+        centerContainer.removeAll();
+        centerContainer.add(buildCompletionPanel(), BorderLayout.CENTER);
+        centerContainer.revalidate();
+        centerContainer.repaint();
+
+        footer.removeAll();
+        footer.setLayout(new GridLayout(1, 1));
+
+        JButton quit = new JButton("Quit to Launcher");
+        quit.setBackground(new Color(76, 175, 80));
+        quit.setForeground(Color.BLACK);
+        quit.setPreferredSize(new Dimension(0, 40));
+        quit.setFont(quit.getFont().deriveFont(Font.BOLD, quit.getFont().getSize() * 1.2f));
+        quit.addActionListener(e -> Runtime.getRuntime().halt(0));
+        footer.add(quit);
+
+        footer.revalidate();
+        footer.repaint();
+    }
+
+    private JComponent buildCompletionPanel() {
+        JPanel panel = new JPanel(new GridBagLayout());
+        panel.setOpaque(false);
+
+        JLabel check = new JLabel("\u2705");
+        check.setFont(check.getFont().deriveFont(64f));
+
+        JLabel message = new JLabel("All set — relaunch your game to continue.");
+        message.setFont(message.getFont().deriveFont(15f));
+        message.setForeground(Color.WHITE);
+
+        JPanel stack = new JPanel();
+        stack.setOpaque(false);
+        stack.setLayout(new BoxLayout(stack, BoxLayout.Y_AXIS));
+        check.setAlignmentX(Component.CENTER_ALIGNMENT);
+        message.setAlignmentX(Component.CENTER_ALIGNMENT);
+        message.setBorder(new EmptyBorder(12, 0, 0, 0));
+        stack.add(check);
+        stack.add(message);
+
+        panel.add(stack);
+        return panel;
     }
 
     private static void openBrowser(String url) {
@@ -195,7 +354,6 @@ public final class MissingModsWindow {
     }
 
     private static final class DarkScrollBarUI extends BasicScrollBarUI {
-
         private static final Color TRACK = new Color(100, 100, 100);
         private static final Color THUMB = new Color(190, 190, 190);
         private static final Color THUMB_HOVER = new Color(160, 160, 160);
@@ -209,24 +367,18 @@ public final class MissingModsWindow {
         @Override
         protected void paintThumb(Graphics g, JComponent c, Rectangle r) {
             if (!c.isEnabled()) return;
-
             Graphics2D g2 = (Graphics2D) g.create();
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-
             g2.setColor(isThumbRollover() ? THUMB_HOVER : THUMB);
             g2.fillRoundRect(r.x + 2, r.y + 2, r.width - 4, r.height - 4, 8, 8);
             g2.dispose();
         }
 
         @Override
-        protected JButton createDecreaseButton(int orientation) {
-            return zeroButton();
-        }
+        protected JButton createDecreaseButton(int orientation) { return zeroButton(); }
 
         @Override
-        protected JButton createIncreaseButton(int orientation) {
-            return zeroButton();
-        }
+        protected JButton createIncreaseButton(int orientation) { return zeroButton(); }
 
         private JButton zeroButton() {
             JButton b = new JButton();
@@ -259,11 +411,7 @@ public final class MissingModsWindow {
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
 
             g2.setColor(shadowColor);
-            g2.fillRoundRect(
-                shadowOffset, shadowOffset,
-                getWidth() - shadowOffset*2, getHeight() - shadowOffset*2,
-                arc, arc
-            );
+            g2.fillRoundRect(shadowOffset, shadowOffset, getWidth() - shadowOffset*2, getHeight() - shadowOffset*2, arc, arc);
 
             g2.setColor(backgroundColor);
             g2.fillRoundRect(0, 0, getWidth() - shadowOffset, getHeight() - shadowOffset, arc, arc);

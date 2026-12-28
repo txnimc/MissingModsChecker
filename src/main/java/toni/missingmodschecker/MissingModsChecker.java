@@ -3,17 +3,15 @@ package toni.missingmodschecker;
 import com.google.gson.Gson;
 import com.google.gson.reflect.TypeToken;
 import lombok.SneakyThrows;
-import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.world.level.block.Blocks;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
+import javax.swing.SwingUtilities;
 import java.io.IOException;
 import java.lang.reflect.Type;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
-import java.util.function.Consumer;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
@@ -21,10 +19,7 @@ import java.util.stream.Stream;
 
 #if FORGE
 import net.minecraftforge.fml.common.Mod;
-import net.minecraftforge.fml.common.Mod.EventBusSubscriber;
-import net.minecraftforge.fml.ModLoadingContext;
 import net.minecraftforge.fml.loading.FMLPaths;
-import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 #endif
 
 
@@ -33,7 +28,6 @@ import net.neoforged.fml.common.Mod;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.loading.FMLPaths;
-import java.util.Locale;
 #endif
 
 
@@ -54,17 +48,17 @@ public class MissingModsChecker
     @SneakyThrows
     public static void launch() throws IOException {
 
-
         try {
             requiredMods = loadRequiredMods();
 
             var missingMods = getMissingMods();
-            if(missingMods.isEmpty())
-            {
+            if (missingMods.isEmpty()) {
                 LOGGER.info("All mods found!");
                 return;
             }
 
+            // open() builds the window, starts the download watcher, and blocks
+            // until the user closes the window (or quits via the button).
             MissingModsWindow.open(missingMods);
         } catch (Exception e) {
             LOGGER.error("Error thrown while opening! Exiting", e);
@@ -73,13 +67,8 @@ public class MissingModsChecker
         }
         LOGGER.info("missingmodsExiting");
 
-        System.exit(0);
+        Runtime.getRuntime().halt(0);
     }
-
-    public static void downloadAndInstall(Consumer<String> logger) {
-
-    }
-
 
     public static List<RequiredMod> loadRequiredMods() throws IOException {
         #if FORGE
@@ -96,34 +85,50 @@ public class MissingModsChecker
 
         String json = Files.readString(configPath);
         Type type = new TypeToken<List<RequiredMod>>() {}.getType();
-        return GSON.fromJson(json, type);
+        List<RequiredMod> mods = GSON.fromJson(json, type);
+        return mods != null ? mods : List.of();
     }
 
+    /**
+     * Checks each required mod against its own destination folder, rather than
+     * scanning a fixed set of folders (mods/resourcepacks/shaderpacks/datapacks).
+     */
     public static List<RequiredMod> getMissingMods() throws IOException {
-        if (requiredMods.isEmpty()) {
+        if (requiredMods == null || requiredMods.isEmpty()) {
             return List.of();
         }
 
-        Set<RequiredMod> remaining = new HashSet<>(requiredMods);
-
-        try (var mods = Files.list(getModsFolder())) {
-            try (var resourcepacks = Files.list(getFolder("resourcepacks"))) {
-                try (var shaderpacks = Files.list(getFolder("shaderpacks"))) {
-                    try (var datapacks = Files.list(getFolder("datapacks"))) {
-                        try (Stream<Path> stream = Stream.concat(Stream.concat(mods, resourcepacks), Stream.concat(shaderpacks, datapacks))) {
-                            stream
-                                .filter(p -> p.getFileName().toString().endsWith(".jar"))
-                                .map(p -> p.getFileName().toString())
-                                .forEach(fileName -> {
-                                    remaining.removeIf(req -> req.getPattern().matcher(fileName).matches());
-                                });
-                        }
-                    }
-                }
+        List<RequiredMod> missing = new ArrayList<>();
+        for (RequiredMod mod : requiredMods) {
+            Path destFolder = resolveDestination(mod.destination);
+            if (!isModPresent(mod, destFolder)) {
+                missing.add(mod);
             }
         }
 
-        return remaining.stream().toList();
+        return missing;
+    }
+
+    private static boolean isModPresent(RequiredMod mod, Path folder) throws IOException {
+        if (!Files.isDirectory(folder)) {
+            return false;
+        }
+        try (Stream<Path> stream = Files.list(folder)) {
+            return stream
+                .map(p -> p.getFileName().toString())
+                .anyMatch(mod::matches);
+        }
+    }
+
+    /**
+     * Resolves a RequiredMod's "destination" string (e.g. "mods", "resourcepacks",
+     * "shaderpacks", "datapacks") into an actual folder path.
+     */
+    public static Path resolveDestination(String destination) {
+        if (destination == null || destination.isBlank() || destination.equalsIgnoreCase("mods")) {
+            return getModsFolder();
+        }
+        return getFolder(destination);
     }
 
     public static Path getModsFolder() {
@@ -150,12 +155,27 @@ public class MissingModsChecker
         public String url;
         public String destination;
         private transient Pattern compiledPattern;
+        private transient boolean patternCompileFailed;
 
         public Pattern getPattern() {
-            if (compiledPattern == null) {
-                compiledPattern = Pattern.compile(pattern, Pattern.CASE_INSENSITIVE);
+            if (compiledPattern == null && !patternCompileFailed) {
+                try {
+                    compiledPattern = Pattern.compile(pattern, Pattern.CASE_INSENSITIVE);
+                } catch (java.util.regex.PatternSyntaxException e) {
+                    patternCompileFailed = true;
+                    LOGGER.warn("Pattern for '{}' is not valid regex, will only match literal filenames: {}",
+                        displayName, e.getMessage());
+                }
             }
             return compiledPattern;
+        }
+
+        public boolean matches(String fileName) {
+            if (fileName.equalsIgnoreCase(pattern)) {
+                return true;
+            }
+            Pattern p = getPattern();
+            return p != null && p.matcher(fileName).matches();
         }
     }
 }
