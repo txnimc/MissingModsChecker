@@ -5,26 +5,20 @@ import toni.missingmodschecker.ui.Entry;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.HttpURLConnection;
 import java.net.URI;
 import java.net.URLDecoder;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 import java.util.function.DoubleConsumer;
 import java.util.regex.Matcher;
@@ -35,7 +29,7 @@ import java.util.zip.ZipFile;
 public final class DirectDownloader {
     private static final Pattern CONTENT_DISPOSITION_FILENAME =
         Pattern.compile("filename\\*?=\"?(?:UTF-8'')?([^\";]+)\"?", Pattern.CASE_INSENSITIVE);
-    private static final long STALLED_AFTER = TimeUnit.SECONDS.toNanos(45);
+    private static final int CONNECT_MS = 15_000, STALLED_AFTER_MS = 45_000, MAX_REDIRECTS = 5;
 
     // Their bot protection only lets browsers through.
     private static final Set<String> BROWSER_ONLY_HOSTS = Set.of(
@@ -43,15 +37,6 @@ public final class DirectDownloader {
     );
 
     private static final ExecutorService DOWNLOADS = Executors.newFixedThreadPool(4, DirectDownloader::thread);
-    private static final ScheduledExecutorService STALL_CHECK = Executors.newSingleThreadScheduledExecutor(DirectDownloader::thread);
-
-    /** Apart, because it takes a moment to create and isDirectDownloadable runs on the event thread. */
-    private static final class Client {
-        static final HttpClient HTTP = HttpClient.newBuilder()
-            .followRedirects(HttpClient.Redirect.NORMAL)
-            .connectTimeout(Duration.ofSeconds(15))
-            .build();
-    }
 
     private DirectDownloader() {}
 
@@ -96,26 +81,16 @@ public final class DirectDownloader {
 
     private static void fetch(Entry entry, BooleanSupplier needed, DoubleConsumer onProgress, Runnable onSuccess) throws Exception {
         URI uri = Opener.webLink(entry.link);
-        HttpRequest request = HttpRequest.newBuilder(uri)
-            // Many hosts reject Java's own user agent.
-            .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:152.0) Gecko/20100101 Firefox/152.0")
-            .header("Accept", "*/*")
-            .header("Accept-Language", "en-US,en;q=0.9")
-            .header("Referer", "https://www.curseforge.com/")
-            .timeout(Duration.ofMinutes(1))
-            .build();
-
-        HttpResponse<InputStream> response = Client.HTTP.send(request, HttpResponse.BodyHandlers.ofInputStream());
-        try (InputStream in = response.body()) {
-            if (response.statusCode() / 100 != 2) throw new IOException("HTTP " + response.statusCode());
+        HttpURLConnection response = open(uri);
+        try (InputStream in = response.getInputStream()) {
             // A login or "please wait" page instead of the file.
-            if (response.headers().firstValue("Content-Type").orElse("").startsWith("text/html")) throw new IOException("got a web page");
+            if (header(response, "Content-Type").startsWith("text/html")) throw new IOException("got a web page");
 
             // Java 17 refuses to "create" a folder that is a symbolic link.
             if (!Files.isDirectory(entry.folder)) Files.createDirectories(entry.folder);
             Path target = entry.folder.resolve(fileName(uri, response, entry)), temp = PartFiles.create(entry.folder);
             try {
-                save(in, temp, response.headers().firstValueAsLong("Content-Length").orElse(-1), needed, onProgress);
+                save(in, temp, response.getContentLengthLong(), needed, onProgress);
                 // Fails for an error message or half a file. The charset accepts every byte, so odd names inside are fine.
                 new ZipFile(temp.toFile(), StandardCharsets.ISO_8859_1).close();
                 synchronized (entry) { // the watcher may be installing the same mod from the Downloads folder
@@ -130,38 +105,58 @@ public final class DirectDownloader {
         }
     }
 
-    private static void save(InputStream in, Path file, long total, BooleanSupplier needed, DoubleConsumer onProgress) throws IOException {
-        AtomicLong lastRead = new AtomicLong(System.nanoTime());
-        // The HTTP client has no timeout for a body that stops coming. Closing the stream ends the read below with an error.
-        ScheduledFuture<?> stallCheck = STALL_CHECK.scheduleWithFixedDelay(() -> {
-            if (System.nanoTime() - lastRead.get() > STALLED_AFTER || !needed.getAsBoolean()) {
-                try { in.close(); } catch (IOException ignored) {}
-            }
-        }, 1, 1, TimeUnit.SECONDS);
+    /**
+     * HttpURLConnection, because Minecraft 1.16.5 runs on Java 8. It follows redirects only within http or https, so they are
+     * followed here: everywhere but from https back to http.
+     */
+    private static HttpURLConnection open(URI uri) throws IOException {
+        for (int redirects = 0; ; redirects++) {
+            HttpURLConnection connection = (HttpURLConnection) uri.toURL().openConnection();
+            connection.setInstanceFollowRedirects(false);
+            connection.setUseCaches(false);
+            connection.setConnectTimeout(CONNECT_MS);
+            connection.setReadTimeout(STALLED_AFTER_MS);
+            // Many hosts reject Java's own user agent.
+            connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:152.0) Gecko/20100101 Firefox/152.0");
+            connection.setRequestProperty("Accept", "*/*");
+            connection.setRequestProperty("Accept-Language", "en-US,en;q=0.9");
+            connection.setRequestProperty("Referer", "https://www.curseforge.com/");
+            int status = connection.getResponseCode();
+            if (status / 100 == 2) return connection;
+            connection.disconnect();
+            URI next = status / 100 == 3 && redirects < MAX_REDIRECTS ? Opener.webLink(header(connection, "Location"), uri) : null;
+            if (next == null || "https".equalsIgnoreCase(uri.getScheme()) && !"https".equalsIgnoreCase(next.getScheme())) throw new IOException("HTTP " + status);
+            uri = next;
+        }
+    }
 
+    private static String header(HttpURLConnection response, String name) {
+        String value = response.getHeaderField(name);
+        return value == null ? "" : value;
+    }
+
+    private static void save(InputStream in, Path file, long total, BooleanSupplier needed, DoubleConsumer onProgress) throws IOException {
         try (OutputStream out = Files.newOutputStream(file)) {
             byte[] buffer = new byte[64 * 1024];
             long done = 0, lastReport = 0;
             for (int n; (n = in.read(buffer)) >= 0; ) {
                 out.write(buffer, 0, n);
                 done += n;
+                if (!needed.getAsBoolean()) throw new IOException("not needed any more");
                 long now = System.nanoTime();
-                lastRead.set(now);
                 if (now - lastReport > 100_000_000L) {
                     onProgress.accept(total > 0 ? Math.min(1, (double) done / total) : -1);
                     lastReport = now;
                 }
             }
             if (done == 0 || total > 0 && done != total) throw new IOException("got " + done + " bytes of " + total);
-        } finally {
-            stallCheck.cancel(false);
         }
     }
 
     /** Of the names the server offers, the first that the pack looks for. With any other, the file would still be missing at the next start. */
-    private static String fileName(URI uri, HttpResponse<?> response, Entry entry) throws IOException {
+    private static String fileName(URI uri, HttpURLConnection response, Entry entry) throws IOException {
         List<String> names = new ArrayList<>();
-        Matcher m = CONTENT_DISPOSITION_FILENAME.matcher(response.headers().firstValue("Content-Disposition").orElse(""));
+        Matcher m = CONTENT_DISPOSITION_FILENAME.matcher(header(response, "Content-Disposition"));
         while (m.find()) {
             names.add(nameOnly(m.group(1)));
             try {

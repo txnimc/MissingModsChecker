@@ -6,14 +6,11 @@ import cpw.mods.modlauncher.api.ITransformationService;
 import cpw.mods.modlauncher.api.ITransformer;
 import java.util.List;
 import java.util.Set;
+import net.minecraftforge.fml.loading.FMLPaths;
 import toni.missingmodschecker.MissingModsChecker;
 
-/^* Forge, and NeoForge before 26.1: created before the loader looks for mods, so a missing one can't fail the start first. ^/
+/^* Set up before the loader looks for mods, so a missing one can't fail the start first. ^/
 public final class ModLauncherBootstrap implements ITransformationService {
-    public ModLauncherBootstrap() {
-        MissingModsChecker.launch();
-    }
-
     @Override
     public String name() {
         return "missing_mods_checker";
@@ -21,7 +18,15 @@ public final class ModLauncherBootstrap implements ITransformationService {
 
     @Override
     public void initialize(IEnvironment environment) {
+        FMLPaths.setup(environment); // Forge itself may have its turn after us, and doesn't know the game folder until then
+        MissingModsChecker.launch();
     }
+
+    //? if <1.17 {
+    /^@Override
+    public void beginScanning(IEnvironment environment) {
+    }
+    ^///?}
 
     @Override
     public void onLoad(IEnvironment environment, Set<String> otherServices) {

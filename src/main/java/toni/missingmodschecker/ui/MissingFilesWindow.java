@@ -12,7 +12,6 @@ import java.awt.EventQueue;
 import java.awt.Image;
 import java.awt.Insets;
 import java.awt.Rectangle;
-import java.awt.Taskbar;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.lang.reflect.InvocationTargetException;
@@ -99,12 +98,21 @@ public final class MissingFilesWindow extends JFrame {
     private void present() {
         DarkTitleBar.apply(this, Theme.PAPER, Theme.TEXT);
         try {
-            if (Taskbar.isTaskbarSupported() && Taskbar.getTaskbar().isSupported(Taskbar.Feature.ICON_IMAGE)) Taskbar.getTaskbar().setIconImage(Draw.logo(256));
-        } catch (RuntimeException ignored) {} // only the Dock icon
+            dockIcon(Draw.logo(256));
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {} // only the Dock icon
         setVisible(true);
         controller.start();
         toFront();
         list.main.requestFocusInWindow();
+    }
+
+    /** Through reflection, because Java 8 (Minecraft 1.16.5) has no Taskbar, but a class of Apple's for the same. */
+    private static void dockIcon(Image icon) throws ReflectiveOperationException {
+        if (!System.getProperty("os.name", "").startsWith("Mac")) return;
+        boolean java8 = System.getProperty("java.version", "").startsWith("1.");
+        Class<?> dock = Class.forName(java8 ? "com.apple.eawt.Application" : "java.awt.Taskbar");
+        Object instance = dock.getMethod(java8 ? "getApplication" : "getTaskbar").invoke(null);
+        dock.getMethod(java8 ? "setDockIconImage" : "setIconImage", Image.class).invoke(instance, icon);
     }
 
     /** Gives the last row a moment to turn green. */

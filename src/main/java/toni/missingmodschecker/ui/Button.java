@@ -64,7 +64,7 @@ final class Button extends JButton {
         addFocusListener(new FocusAdapter() {
             @Override
             public void focusGained(FocusEvent e) {
-                if (e.getCause().name().startsWith("TRAVERSAL")) {
+                if (e.toString().contains("cause=TRAVERSAL")) { // Java 8 has no getCause, but its text tells the cause too
                     keyboard = true;
                     if (getParent() instanceof JComponent row) row.scrollRectToVisible(new Rectangle(0, 0, row.getWidth(), row.getHeight()));
                 }

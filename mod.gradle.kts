@@ -3,14 +3,9 @@
 
 val t = extra["target"] as ModTarget
 
-// Each loader starts the mod through its own early service, and stops on a service file it can't use.
-val services = when {
-    t.loader == "neoforge" && t.matches(">=26.1") -> listOf("net.neoforged")
-    t.loader != "fabric" -> listOf("cpw.mods")
-    else -> emptyList()
-}
+// Only Forge can use the service file.
 tasks.named<ProcessResources>("processResources") {
-    exclude { it.path.startsWith("META-INF/services/") && services.none { name -> it.name.startsWith(name) } }
+    if (t.loader == "fabric") exclude("META-INF/services/**")
 }
 tasks.named<Jar>("jar") {
     from(rootProject.file("LICENSE.md"))

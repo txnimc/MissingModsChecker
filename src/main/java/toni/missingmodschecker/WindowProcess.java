@@ -7,6 +7,7 @@ import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.File;
 import java.io.IOException;
+import java.lang.management.ManagementFactory;
 import java.net.URL;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
@@ -29,7 +30,7 @@ public final class WindowProcess {
 
     static boolean needed() {
         return Boolean.getBoolean("missingmodschecker.fork")
-            || "1".equals(System.getenv("JAVA_STARTED_ON_FIRST_THREAD_" + ProcessHandle.current().pid()));
+            || "1".equals(System.getenv("JAVA_STARTED_ON_FIRST_THREAD_" + ManagementFactory.getRuntimeMXBean().getName().replaceFirst("@.*", "")));
     }
 
     /** Waits until the player closes the window. */

@@ -1,6 +1,7 @@
 package toni.missingmodschecker;
 
 import java.awt.Desktop;
+import java.io.File;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Path;
@@ -34,6 +35,17 @@ public final class Opener {
         }
         boolean web = "http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme());
         return web && uri.getRawAuthority() != null ? uri : null; // the host is null for names with an underscore, which do work
+    }
+
+    /** Where a redirect points, which can be relative to the page that sent it. */
+    static URI webLink(String location, URI from) {
+        URI absolute = webLink(location);
+        if (absolute != null || location.isEmpty()) return absolute;
+        try {
+            return webLink(from.resolve(location.strip().replace(" ", "%20")).toString());
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
     }
 
     public static boolean openLink(String link) {
@@ -85,9 +97,10 @@ public final class Opener {
     // On Linux, Desktop often can't open anything when Java can't load the GTK/GNOME libraries (e.g. on NixOS).
     private static boolean runOpenCommand(List<String> line) {
         try {
+            ProcessBuilder.Redirect nowhere = ProcessBuilder.Redirect.to(new File(WINDOWS ? "NUL" : "/dev/null")); // Java 8 has no DISCARD
             ProcessBuilder command = new ProcessBuilder(line)
-                .redirectOutput(ProcessBuilder.Redirect.DISCARD)
-                .redirectError(ProcessBuilder.Redirect.DISCARD);
+                .redirectOutput(nowhere)
+                .redirectError(nowhere);
             // Launchers set these for the game. The browser would load the wrong libraries with them and fail to start.
             command.environment().remove("LD_LIBRARY_PATH");
             command.environment().remove("LD_PRELOAD");
