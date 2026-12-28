@@ -5,7 +5,10 @@ plugins {
 blahaj {
 	config {	}
 	setup {
-		txnilib("1.0.23")
+		deps.modImplementation(modrinth("txnilib", "${mod.loader}-${mod.mcVersion}-1.0.24")) { exclude("org.jetbrains.kotlin") }
+		build.mod.depends.putIfAbsent("txnilib", "*")
+		markRequiredAll("txnilib")
+
 		forgeConfig()
 		conditionalMixin()
 	}
