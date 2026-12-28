@@ -2,56 +2,41 @@ package toni.missingmodschecker;
 
 import com.google.gson.Gson;
 import com.google.gson.reflect.TypeToken;
-import lombok.SneakyThrows;
 import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-
+import toni.missingmodschecker.platform.Platform;
 import toni.missingmodschecker.ui.Entry;
 
 import java.io.IOException;
 import java.lang.reflect.Type;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
-
-
-#if FORGE
-import net.minecraftforge.fml.common.Mod;
-import net.minecraftforge.fml.loading.FMLPaths;
-#endif
-
-
-#if NEO
-import net.neoforged.fml.common.Mod;
-import net.neoforged.bus.api.IEventBus;
-import net.neoforged.fml.ModContainer;
-import net.neoforged.fml.loading.FMLPaths;
-#endif
-
-
-#if FORGELIKE
-@Mod("missingmodschecker")
-#endif
-public class MissingModsChecker
-{
+/** Every loader's bootstrap class calls {@link #launch}, long before the game or any other mod starts. */
+public final class MissingModsChecker {
     public static final String MODNAME = "Missing Mods Checker";
     public static final String ID = "missingmodschecker";
     public static final Logger LOGGER = LogManager.getLogger(MODNAME);
     private static final Gson GSON = new Gson();
     private static List<RequiredMod> requiredMods;
 
+    private static boolean launched;
 
-    public MissingModsChecker(#if NEO IEventBus modEventBus, ModContainer modContainer #endif) { }
+    private MissingModsChecker() {}
 
-    @SneakyThrows
-    public static void launch() throws IOException {
+    /** Only comes back when nothing is missing. */
+    public static synchronized void launch() {
+        if (launched) return;
+        launched = true;
 
         int exitCode = 0;
         Log.sink = (warning, text, error) -> LOGGER.log(warning ? Level.WARN : Level.INFO, text, error);
+        LOGGER.info("{} loaded on {}", MODNAME, Platform.loader());
         try {
             requiredMods = loadRequiredMods();
 
@@ -62,14 +47,18 @@ public class MissingModsChecker
             }
 
             var entries = missingMods.stream().map(mod -> new Entry(mod, resolveDestination(mod.destination))).toList();
-            if (isServer()) {
+            if (Platform.isServer()) { // nobody would see a window or a web page there
                 LOGGER.error("{}\nPut the files there and start the server again.", MissingFiles.describe(entries));
                 System.exit(1);
             }
             if (!MissingFiles.show(entries, getModsFolder(), getFolder(""))) exitCode = 1;
         } catch (Exception e) {
             LOGGER.error("Error thrown while opening! Exiting", e);
-            Thread.sleep(10000);
+            try {
+                Thread.sleep(10000);
+            } catch (InterruptedException stop) {
+                Thread.currentThread().interrupt();
+            }
             System.exit(1);
         }
         LOGGER.info("missingmodsExiting");
@@ -77,27 +66,8 @@ public class MissingModsChecker
         Runtime.getRuntime().halt(exitCode);
     }
 
-    /** Nobody would see a window or a web page there. */
-    private static boolean isServer() {
-        #if FORGELIKE
-        // FML doesn't know its side yet when this runs, but the start command names it, as in "--launchTarget forgeserver".
-        var target = Pattern.compile("--launchTarget[ =](\\S+)").matcher(System.getProperty("sun.java.command", ""));
-        if (target.find()) return target.group(1).toLowerCase(Locale.ROOT).contains("server");
-        // Started through a wrapper jar: only server installs have this folder.
-        return Files.isDirectory(Path.of(System.getProperty("libraryDirectory", "libraries"), "net", "minecraft", "server"));
-        #else
-        return net.fabricmc.loader.api.FabricLoader.getInstance().getEnvironmentType() == net.fabricmc.api.EnvType.SERVER;
-        #endif
-    }
-
     public static List<RequiredMod> loadRequiredMods() throws IOException {
-        #if FORGE
-        Path configPath = FMLPaths.CONFIGDIR.get().resolve("missing_mods_checker.json");
-        #elif NEO
-        Path configPath = FMLPaths.CONFIGDIR.get().resolve("missing_mods_checker.json");
-        #else
-        Path configPath = net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir().resolve("missing_mods_checker.json");
-        #endif
+        Path configPath = Platform.configDir().resolve("missing_mods_checker.json");
 
         if (!Files.exists(configPath)) {
             return List.of();
@@ -152,21 +122,11 @@ public class MissingModsChecker
     }
 
     public static Path getModsFolder() {
-        #if FORGE
-        return FMLPaths.MODSDIR.get();
-        #elif NEO
-        return FMLPaths.MODSDIR.get();
-        #else
-        return net.fabricmc.loader.api.FabricLoader.getInstance().getGameDir().resolve("mods");
-        #endif
+        return Platform.modsDir();
     }
 
     public static Path getFolder(String folder) {
-        #if FORGELIKE
-        return FMLPaths.GAMEDIR.get().resolve(folder);
-        #else
-        return net.fabricmc.loader.api.FabricLoader.getInstance().getGameDir().resolve(folder);
-        #endif
+        return Platform.gameDir().resolve(folder);
     }
 
     public static final class RequiredMod {

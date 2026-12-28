@@ -1,4 +1,5 @@
-# TxniTemplate
-This is a Minecraft mod template set up with the [Blahaj Gradle Plugin](https://github.com/txnimc/blahaj) for automated multiversion dev. 
+# Missing Mods Checker
 
-You can [read the docs here](https://blahaj.txni.dev/).
+Shows players the files a modpack is not allowed to include, and puts each one in the right place.
+
+Minecraft 26.1.2 and 1.21.1 (Fabric, NeoForge), 1.20.1 (Fabric, Forge). Build every version with `./gradlew dist`: the jars land in `dist/`.

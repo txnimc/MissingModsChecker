@@ -1,37 +1,18 @@
 {
-	"schemaVersion": 1,
-	"id": "${id}",
-	"name": "${display_name}",
-	"version": "${modversion}",
-	"description": "${description}",
-	"authors": [
-		"${author}"
-	],
-	"contact": {
-		"sources": "https://github.com/${github}/${name}",
-		"issues": "https://github.com/${github}/${name}/issues"
-	},
-	"license": "${license}",
-	"icon": "assets/${id}/textures/mod_logo.png",
-	"environment": "*",
-	"languageAdapters": {
-		"missingmodschecker": "toni.missingmodschecker.Bootstrap"
-	},
-	"mixins": [
-		"mixins.${mixinid}.json"
-	],
-	"custom": {
-		"modmenu": {
-			"links": {
-				"modmenu.discord": "${discord}"
-			}
-		}
-	},
-	"accessWidener": "${id}.accesswidener",
-	"depends": {
-		${depends}
-		"fabricloader": ">=0.15.0",
-		"minecraft": "${mc}",
-		"fabric-api": "*"
-	}
+  "schemaVersion": 1,
+  "id": "${id}",
+  "version": "${version}",
+  "name": "${name}",
+  "description": "${description}",
+  "authors": ["${author}"],
+  "contact": { "homepage": "${homepage}" },
+  "license": "${license}",
+  "icon": "assets/missingmodschecker/textures/mod_logo.png",
+  "environment": "*",
+  "languageAdapters": { "missingmodschecker": "toni.missingmodschecker.platform.fabric.FabricBootstrap" },
+  "depends": {
+    "fabricloader": ">=0.15.0",
+    "minecraft": "${mc_range}",
+    "java": ">=${java}"
+  }
 }
