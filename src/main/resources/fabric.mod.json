@@ -10,6 +10,7 @@
   "icon": "assets/missingmodschecker/textures/mod_logo.png",
   "environment": "*",
   "languageAdapters": { "missingmodschecker": "toni.missingmodschecker.platform.fabric.FabricBootstrap" },
+  "entrypoints": { "preLaunch": ["toni.missingmodschecker.platform.fabric.FabricBootstrap"] },
   "depends": {
     "fabricloader": ">=0.15.0",
     "minecraft": "${mc_range}",
